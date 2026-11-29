@@ -1,0 +1,29 @@
+#!/bin/zsh
+set -euo pipefail
+
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+output_dir="${FOLIO_OUTPUT_DIR:-$project_dir/dist}"
+scratch_dir="${FOLIO_BUILD_DIR:-$project_dir/.build}"
+app="$output_dir/Folio PDF.app"
+
+mkdir -p "$scratch_dir" "$app/Contents/MacOS" "$app/Contents/Resources"
+xcrun swiftc -O -swift-version 5 -module-name FolioPDF \
+    -target "$(uname -m)-apple-macosx13.0" \
+    -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+    -module-cache-path "$scratch_dir/ModuleCache" \
+    "$project_dir"/Sources/FolioPDF/*.swift -o "$scratch_dir/FolioPDF"
+install -m 755 "$scratch_dir/FolioPDF" "$app/Contents/MacOS/FolioPDF"
+install -m 644 "$project_dir/Info.plist" "$app/Contents/Info.plist"
+install -m 644 "$project_dir/Resources/Folio.icns" "$app/Contents/Resources/Folio.icns"
+# Finder can attach metadata to an existing bundle, which codesign rejects.
+for attribute in com.apple.FinderInfo com.apple.ResourceFork; do
+    if xattr -p "$attribute" "$app" >/dev/null 2>&1; then
+        xattr -d "$attribute" "$app"
+    fi
+done
+codesign --force --sign - "$app"
+print -r -- "$app"
+
+if [[ "${1:-}" == "--open" ]]; then
+    open "$app"
+fi
