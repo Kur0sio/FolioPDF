@@ -1,6 +1,7 @@
 # Folio PDF
 
 Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and Apple's PDFKit to read and write PDFs. It has no third-party dependencies.
+we are still working on this program it have a lot of bugs and problems we are working on fixing them and make the app run directly from applications and make it installable as a .dmg file after fixing all issues and bugs we will make Windows version of it.
 
 ## Run from Xcode
 
