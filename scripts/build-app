@@ -13,6 +13,7 @@ xcrun swiftc -O -swift-version 5 -module-name FolioPDF \
     -module-cache-path "$scratch_dir/ModuleCache" \
     "$project_dir"/Sources/FolioPDF/*.swift -o "$scratch_dir/FolioPDF"
 install -m 755 "$scratch_dir/FolioPDF" "$app/Contents/MacOS/FolioPDF"
+ditto "$project_dir/Resources/QPDF" "$app/Contents/Resources/QPDF"
 install -m 644 "$project_dir/Info.plist" "$app/Contents/Info.plist"
 install -m 644 "$project_dir/Resources/Folio.icns" "$app/Contents/Resources/Folio.icns"
 # Finder can attach metadata to an existing bundle, which codesign rejects.

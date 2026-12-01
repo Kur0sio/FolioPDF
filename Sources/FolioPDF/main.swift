@@ -110,7 +110,12 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(performReaderAction) { return currentReader != nil }
+        if menuItem.action == #selector(performReaderAction) {
+            if menuItem.representedObject as? String == NSStringFromSelector(#selector(ReaderController.editDocumentText)) {
+                return currentReader?.canEditDocumentText == true
+            }
+            return currentReader != nil
+        }
         return true
     }
 
@@ -169,6 +174,7 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         readerItem(edit, "Find in PDF", #selector(ReaderController.focusSearch), "f")
         readerItem(edit, "Next Match", #selector(ReaderController.nextMatch), "g")
         readerItem(edit, "Previous Match", #selector(ReaderController.previousMatch), "g", [.command, .shift])
+        readerItem(edit, "Edit PDF Text", #selector(ReaderController.editDocumentText))
         readerItem(edit, "Highlight Selected Text", #selector(ReaderController.highlightSelection), "h", [.command, .shift])
 
         let view = addMenu("View")

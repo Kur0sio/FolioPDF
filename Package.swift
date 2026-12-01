@@ -4,5 +4,12 @@ import PackageDescription
 let package = Package(
     name: "FolioPDF",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "FolioPDF")]
+    targets: [
+        .executableTarget(
+            name: "FolioPDF", path: ".",
+            exclude: ["FolioPDF.xcodeproj", "scripts", "Tests", "Info.plist", "README.md", "Resources/Folio.icns"],
+            sources: ["Sources/FolioPDF"], resources: [.copy("Resources/QPDF")]
+        ),
+        .testTarget(name: "FolioPDFTests", dependencies: ["FolioPDF"], resources: [.copy("Fixtures")])
+    ]
 )

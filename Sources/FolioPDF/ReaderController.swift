@@ -46,13 +46,32 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         pdfView.minScaleFactor = 0.05
         pdfView.maxScaleFactor = 8
         pdfView.onPoint = { [weak self] tool, page, point in self?.placeMarkup(tool, on: page, at: point) }
+        pdfView.onTextEdit = { [weak self] page, line, text in
+            guard let self else { return }
+            do {
+                try self.document.replaceText(on: page, in: line.bounds, with: text, attributes: line.attributes)
+            } catch { self.presentError(error) }
+        }
+        pdfView.onBoxEdit = { [weak self] page, annotation, text in
+            self?.document.editTextBox(annotation, on: page, text: text)
+        }
         pdfView.onStroke = { [weak self] page, points in self?.addInk(on: page, points: points) }
-        let body = NSStackView(views: [sidebar, pdfView])
+        let canvas = NSView()
+        pdfView.translatesAutoresizingMaskIntoConstraints = false
+        canvas.addSubview(pdfView)
+        NSLayoutConstraint.activate([
+            pdfView.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
+            pdfView.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
+            pdfView.topAnchor.constraint(equalTo: canvas.topAnchor),
+            pdfView.bottomAnchor.constraint(equalTo: canvas.bottomAnchor)
+        ])
+        pdfView.addTextLayer(to: canvas)
+        let body = NSStackView(views: [sidebar, canvas])
         body.spacing = 0
         body.orientation = .horizontal
         sidebar.widthAnchor.constraint(equalToConstant: 212).isActive = true
         sidebar.setHuggingPriority(.required, for: .horizontal)
-        pdfView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        canvas.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let content = NSStackView(views: [toolbar, separator(), body, separator(), footer])
         content.orientation = .vertical
@@ -192,18 +211,32 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         return button
     }
 
-    func reloadPDF() {
+    func reloadPDF(showing index: Int = 0) {
         guard isViewLoaded else { return }
+        let tool = pdfView.tool
+        let oldScale = pdfView.scaleFactor
+        let fit = pdfView.autoScales
+        let hasDocument = pdfView.document != nil
+        let anchor = pdfView.currentDestination
+        let anchorIndex = anchor?.page.flatMap { pdfView.document?.index(for: $0) }
+        pdfView.discardInlineEdit()
         observingDocument?.delegate = nil
         observingDocument?.cancelFindString()
         observingDocument = document.pdf
         document.pdf.delegate = self
         pdfView.document = document.pdf
-        pdfView.autoScales = true
-        tools.isEnabled = document.canAnnotate
-        saveButton?.isEnabled = !document.pdf.isEncrypted
-        setTool(.pointer)
-        pagesChanged(showing: document.pdf.page(at: 0), resetView: false)
+        pdfView.autoScales = !hasDocument || fit
+        if hasDocument && !fit { pdfView.scaleFactor = oldScale }
+        for (index, tool) in MarkupTool.allCases.enumerated() {
+            let enabled = tool == .pointer || (tool == .replace ? canEditDocumentText : document.canAnnotate)
+            tools.setEnabled(enabled, forSegment: index)
+        }
+        saveButton?.isEnabled = document.canSave
+        setTool(tool == .replace && canEditDocumentText ? .replace : .pointer)
+        pagesChanged(showing: document.pdf.page(at: index), resetView: false)
+        if let anchor, anchorIndex == index, let page = document.pdf.page(at: index) {
+            pdfView.go(to: PDFDestination(page: page, at: anchor.point))
+        }
         selectionChanged()
     }
 
@@ -241,6 +274,8 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         scaleChanged()
     }
 
+    var currentPageIndex: Int { pageIndex ?? 0 }
+
     private var pageIndex: Int? {
         guard let page = pdfView.currentPage else { return nil }
         let index = document.pdf.index(for: page)
@@ -260,6 +295,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
     }
 
     @objc private func scaleChanged() {
+        pdfView.positionInlineEditInLayer()
         zoom.stringValue = "\(Int((pdfView.scaleFactor * 100).rounded()))%"
     }
 
@@ -410,10 +446,11 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
     }
 
     private func setTool(_ tool: MarkupTool) {
-        guard tool == .pointer || document.canAnnotate else { return }
+        guard tool == .pointer || (tool == .replace ? canEditDocumentText : document.canAnnotate) else { return }
+        if tool != .replace { pdfView.finishInlineEdit() }
         pdfView.tool = tool
         tools.selectedSegment = MarkupTool.allCases.firstIndex(of: tool) ?? 0
-        status.stringValue = document.canAnnotate ? tool.hint : "Read-only PDF"
+        status.stringValue = document.canSave ? tool.hint : "Read-only PDF"
         if tool != .pointer { pdfView.clearSelection() }
     }
 
@@ -465,6 +502,14 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
             self?.addText(text, tool: tool, on: page, at: point)
         }
     }
+
+    var canEditDocumentText: Bool { document.canReplaceText || document.canEditBoxes }
+
+    @objc func editDocumentText() {
+        setTool(pdfView.tool == .replace ? .pointer : .replace)
+    }
+
+    func finishTextEdit() { pdfView.finishInlineEdit() }
 
     private func addText(_ text: String, tool: MarkupTool, on page: PDFPage, at point: CGPoint) {
         let pageBounds = page.bounds(for: pdfView.displayBox)
@@ -565,8 +610,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
             do {
-                guard let other = PDFDocument(url: url) else { throw FolioError.invalidPDF }
-                try self.document.insertPDF(other, at: index + 1)
+                try self.document.insertPDF(Data(contentsOf: url), at: index + 1)
             } catch { self.presentError(error) }
         }
     }
@@ -575,6 +619,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
 extension MarkupTool {
     var hint: String {
         switch self {
+        case .replace: return "Click text to edit it. Return applies the change. Escape cancels."
         case .pointer: return "Select text to copy or highlight."
         case .note: return "Click the page to place a note."
         case .text: return "Click the page to add a text box."
@@ -583,3 +628,4 @@ extension MarkupTool {
         }
     }
 }
+

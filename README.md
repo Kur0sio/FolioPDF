@@ -1,7 +1,6 @@
 # Folio PDF
 
-Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and Apple's PDFKit to read and write PDFs. It has no third-party dependencies.
-we are still working on this program it have a lot of bugs and problems we are working on fixing them and make the app run directly from applications and make it installable as a .dmg file after fixing all issues and bugs we will make Windows version of it.
+Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and Apple's PDFKit to read and write PDFs. Its bundled PDF helper uses qpdf to preserve form fields, page references, and encryption.
 
 ## Run from Xcode
 
@@ -21,7 +20,10 @@ Building requires Apple's Command Line Tools for Xcode. If they are missing, ins
 
 - Browse page thumbnails, type a page number in the footer, or zoom using the toolbar. Use **⌘F**, enter a search term, and press **Return**. Use **⌘G** and **⇧⌘G** to step through the results.
 - Select text and click the highlighter. Use **Note** or **Text** to place an annotation. Drag with **Pen** to draw and use **Erase** to remove markup.
+- Choose **Replace** or **Edit > Edit PDF Text**, then click page text, a fillable text field, or a text-box annotation. Select and edit the text in place. Press **Return** to apply the edit or **Escape** to cancel it, and continue on any page. Arabic text edits use right-to-left layout. Folio uses OCR on image-only pages, including Arabic when supported by the installed macOS version. Changed text fits its original area and saves as searchable page text.
 - Use the **Page** menu or the toolbar’s ellipsis to rotate, reorder, insert, or delete pages.
 - Use **⌘Z** and **⇧⌘Z** to undo and redo edits. Press **⌘S** to save or **⇧⌘S** to save a separate copy.
 
-Folio edits annotations and page order. Rewriting the text originally embedded in a PDF, OCR for scans, and password entry are outside the current feature set. Search requires searchable text. Folio opens supported encrypted PDFs in read-only mode.
+Folio prompts for the document password when needed and enables the operations allowed by the PDF. Saving an edited encrypted document preserves its original passwords and permissions.
+
+The universal helper in `Resources/QPDF` runs on Apple silicon and Intel Macs. Its source and rebuild script are in `scripts/pdf-helper`. The build script accepts the unpacked qpdf 12.4.2 and libjpeg-turbo 3.1.2 source directories and requires CMake and the Xcode command-line tools.
