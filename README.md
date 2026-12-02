@@ -5,7 +5,7 @@ Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and 
 ## Release Note 0.2.1
 
 1. Click to mark answers. In Select mode, click a printed answer box or circle to add a blue checkmark. Click it again to clear it. You can mark multiple answers independently and save them with ⌘S.
-2. - Sharper PDF markup. Checkmarks, pen strokes, and added text now render smoothly at high zoom. The fix applies to existing and new annotations and keeps them aligned on rotated and cropped pages.
+2.  Sharper PDF markup. Checkmarks, pen strokes, and added text now render smoothly at high zoom. The fix applies to existing and new annotations and keeps them aligned on rotated and cropped pages.
 ## Run from Xcode
 
 1. Open `FolioPDF.xcodeproj`.
