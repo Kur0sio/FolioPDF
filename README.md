@@ -2,16 +2,6 @@
 
 Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and Apple's PDFKit to read and write PDFs. Its bundled PDF helper uses qpdf to preserve form fields, page references, and encryption.
 
-## Release Note 0.2.0
-
-1. Existing text cannot be replaced:  I used the Text tool on a page containing “Original total is 120 dollars.” Folio saved my addition as a separate annotation. The original sentence remained visible and searchable. The app also has no tool to rewrite words in a scanned image.
-
-2. Inserting a PDF can break fillable forms: I inserted a page containing a named field with the value `B-203`. After saving, the page heading survived, but the field disappeared in an independent viewer and was missing from the document’s form-field list. 
-
-3. Password-protected PDFs have no unlock workflow: The source rejects locked PDFs before displaying them. It also disables editing and saving for every encrypted PDF, including ones that open without a password and grant editing permission.
-
---THOSE BUGS HAS BEN SOLVED-- 
-
 ## Run from Xcode
 
 1. Open `FolioPDF.xcodeproj`.

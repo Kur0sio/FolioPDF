@@ -89,8 +89,17 @@ final class FolioDocument: NSDocument {
         super.saveAs(sender)
     }
 
+    private func representation(of page: PDFPage? = nil) -> Data? {
+        let encode = { [self] in
+            if let page { return page.dataRepresentation }
+            return pdf.dataRepresentation()
+        }
+        if let reader { return reader.withNativeMarkup(on: page, encode) }
+        return encode()
+    }
+
     override func data(ofType typeName: String) throws -> Data {
-        guard canSave, let data = pdf.dataRepresentation() else { throw FolioError.failedToSave }
+        guard canSave, let data = representation() else { throw FolioError.failedToSave }
         return try preservingProtection(data)
     }
 
@@ -113,7 +122,19 @@ final class FolioDocument: NSDocument {
     override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {
         let info = printInfo.copy() as! NSPrintInfo
         info.dictionary().addEntries(from: printSettings)
-        guard let operation = pdf.printOperation(for: info, scalingMode: .pageScaleToFit, autoRotate: true) else {
+        let printingDocument: PDFDocument
+        if reader?.hasLiveMarkup == true {
+            guard pdf.allowsPrinting, let data = representation(),
+                  let snapshot = PDFDocument(data: try preservingProtection(data)),
+                  !snapshot.isLocked || snapshot.unlock(withPassword: password) else {
+                throw FolioError.failedToSave
+            }
+            if snapshot.isEncrypted && !password.isEmpty { _ = snapshot.unlock(withPassword: password) }
+            printingDocument = snapshot
+        } else {
+            printingDocument = pdf
+        }
+        guard let operation = printingDocument.printOperation(for: info, scalingMode: .pageScaleToFit, autoRotate: true) else {
             throw FolioError.failedToSave
         }
         return operation
@@ -146,6 +167,15 @@ final class FolioDocument: NSDocument {
         }
         undoManager?.setActionName("Edit Text Box")
         reader?.annotationsChanged(on: [page])
+    }
+
+    func toggleAnswer(on page: PDFPage, in bounds: CGRect) {
+        guard page.document === pdf else { return }
+        if let mark = page.annotations.first(where: { PrintedAnswer.isMark($0) && $0.bounds == bounds }) {
+            changeAnnotations([(page, mark)], adding: false, name: "Clear Answer")
+        } else {
+            addAnnotations([(page, PrintedAnswer.mark(in: bounds))], name: "Mark Answer")
+        }
     }
 
     func addAnnotations(_ items: [(PDFPage, PDFAnnotation)], name: String) {
@@ -202,7 +232,7 @@ final class FolioDocument: NSDocument {
     }
 
     private func assemble(_ parts: [[String: String]], extra: Data = Data(), showing index: Int, name: String) throws {
-        guard canAssemble, let input = pdf.dataRepresentation() else { throw FolioError.cannotAssemble }
+        guard canAssemble, let input = representation() else { throw FolioError.cannotAssemble }
         let merged = try PDFJob.run(input, extra: extra) { path in
             let pages = parts.map { part -> [String: String] in
                 var entry = part
@@ -252,7 +282,7 @@ final class FolioDocument: NSDocument {
 
     func replaceText(_ edits: [Int: [PDFTextLine]], showing index: Int) throws {
         guard !edits.isEmpty else { return }
-        guard canReplaceText, var result = pdf.dataRepresentation() else { throw FolioError.failedToSave }
+        guard canReplaceText, var result = representation() else { throw FolioError.failedToSave }
         for pageIndex in edits.keys.sorted() {
             guard (0..<pdf.pageCount).contains(pageIndex), let page = pdf.page(at: pageIndex),
                   let lines = edits[pageIndex], !lines.isEmpty else { throw FolioError.invalidPDF }
@@ -271,7 +301,7 @@ final class FolioDocument: NSDocument {
             }
             return PDFTextLine(bounds: rect, text: line.text, attributes: line.attributes)
         }
-        guard let singlePage = page.dataRepresentation,
+        guard let singlePage = representation(of: page),
               let draft = PDFDocument(data: singlePage), let target = draft.page(at: 0) else {
             throw FolioError.failedToSave
         }

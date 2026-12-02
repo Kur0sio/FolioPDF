@@ -45,6 +45,9 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         pdfView.pageShadowsEnabled = true
         pdfView.minScaleFactor = 0.05
         pdfView.maxScaleFactor = 8
+        pdfView.canMarkAnswers = { [weak self] in self?.document.canAnnotate == true }
+        pdfView.onAnswerClick = { [weak self] page, bounds in self?.document.toggleAnswer(on: page, in: bounds) }
+        pdfView.enableAnswerClicks()
         pdfView.onPoint = { [weak self] tool, page, point in self?.placeMarkup(tool, on: page, at: point) }
         pdfView.onTextEdit = { [weak self] page, line, text in
             guard let self else { return }
@@ -65,6 +68,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
             pdfView.topAnchor.constraint(equalTo: canvas.topAnchor),
             pdfView.bottomAnchor.constraint(equalTo: canvas.bottomAnchor)
         ])
+        pdfView.addLiveMarkup(to: canvas)
         pdfView.addTextLayer(to: canvas)
         let body = NSStackView(views: [sidebar, canvas])
         body.spacing = 0
@@ -224,7 +228,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         observingDocument?.cancelFindString()
         observingDocument = document.pdf
         document.pdf.delegate = self
-        pdfView.document = document.pdf
+        pdfView.showDocument(document.pdf)
         pdfView.autoScales = !hasDocument || fit
         if hasDocument && !fit { pdfView.scaleFactor = oldScale }
         for (index, tool) in MarkupTool.allCases.enumerated() {
@@ -243,17 +247,23 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
     func annotationsChanged(on pages: [PDFPage]) {
         for page in pages {
             thumbnails.removeValue(forKey: document.pdf.index(for: page))
-            pdfView.annotationsChanged(on: page)
         }
+        pdfView.invalidateMarkup(on: pages)
         table.reloadData()
         syncSidebar()
+    }
+
+    var hasLiveMarkup: Bool { pdfView.hasLiveMarkup }
+
+    func withNativeMarkup<T>(on page: PDFPage? = nil, _ body: () -> T) -> T {
+        pdfView.withNativeMarkup(on: page, body)
     }
 
     func prepareForPageChange() {
         searchRunning = false
         document.pdf.cancelFindString()
         pageChangeZoom = (pdfView.autoScales, pdfView.scaleFactor)
-        pdfView.document = nil
+        pdfView.showDocument(nil)
     }
 
     func pagesChanged(showing page: PDFPage?, resetView: Bool = true) {
@@ -263,7 +273,7 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
             if pageChangeZoom == nil { prepareForPageChange() }
             let zoom = pageChangeZoom
             pageChangeZoom = nil
-            pdfView.document = document.pdf
+            pdfView.showDocument(document.pdf)
             if let zoom {
                 if zoom.fit { pdfView.autoScales = true } else { pdfView.scaleFactor = zoom.scale }
             }
@@ -375,7 +385,9 @@ final class ReaderController: NSViewController, NSTableViewDataSource, NSTableVi
         }
 
         guard let page = document.pdf.page(at: row) else { return nil }
-        let image = thumbnails[row] ?? page.thumbnail(of: NSSize(width: 134, height: 96), for: .cropBox)
+        let image = thumbnails[row] ?? pdfView.withNativeMarkup(on: page) {
+            page.thumbnail(of: NSSize(width: 134, height: 96), for: .cropBox)
+        }
         if thumbnails.count >= 140 { thumbnails.removeAll(keepingCapacity: true) }
         thumbnails[row] = image
         let preview = NSImageView(image: image)
@@ -620,7 +632,7 @@ extension MarkupTool {
     var hint: String {
         switch self {
         case .replace: return "Click text to edit it. Return applies the change. Escape cancels."
-        case .pointer: return "Select text to copy or highlight."
+        case .pointer: return "Select text or click a printed answer box or circle to mark it."
         case .note: return "Click the page to place a note."
         case .text: return "Click the page to add a text box."
         case .ink: return "Drag on the page to draw."
