@@ -1,5 +1,5 @@
 # Folio PDF
-<a  href="https://www.youtube.com" rate it there</a>,one to five stars.</p> >
+<a  href="https://www.youtube.com" rate it there >
 Folio PDF is a native Swift app for macOS. It uses AppKit for the interface and Apple's PDFKit to read and write PDFs. Its bundled PDF helper uses qpdf to preserve form fields, page references, and encryption.
 
 ## Release Note 0.2.1
