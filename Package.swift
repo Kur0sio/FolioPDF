@@ -8,7 +8,7 @@ let package = Package(
         .executableTarget(
             name: "FolioPDF", path: ".",
             exclude: ["FolioPDF.xcodeproj", "scripts", "Tests", "Info.plist", "README.md", "Resources/Folio.icns"],
-            sources: ["Sources/FolioPDF"], resources: [.copy("Resources/QPDF")]
+            sources: ["Sources/FolioPDF"], resources: [.copy("Resources/QPDF"), .copy("Resources/PhotoEditingTutorial.mp4"), .copy("Resources/PrintedAnswersTutorial.mp4")]
         ),
         .testTarget(name: "FolioPDFTests", dependencies: ["FolioPDF"], resources: [.copy("Fixtures")])
     ]

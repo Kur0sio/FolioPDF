@@ -1,8 +1,12 @@
 import AppKit
 
-final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSWindowDelegate,
+                      NSTableViewDataSource, NSTableViewDelegate {
     private var welcome: NSWindow?
-    private var recentButton: NSButton?
+    private var recentURLs: [URL] = []
+    private let recentTable = NSTableView()
+    private let recentScroll = NSScrollView()
+    private let noRecents = NSTextField(labelWithString: "No recent PDFs")
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         makeMenus()
@@ -27,7 +31,7 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showWelcome() {
         if welcome == nil { welcome = makeWelcome() }
-        recentButton?.isEnabled = !NSDocumentController.shared.recentDocumentURLs.isEmpty
+        refreshRecentPDFs(NSDocumentController.shared.recentDocumentURLs)
         welcome?.makeKeyAndOrderFront(nil)
     }
 
@@ -35,32 +39,63 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSDocumentController.shared.openDocument(nil)
     }
 
-    @objc private func openRecent(_ sender: NSButton) {
-        let menu = NSMenu()
-        for url in NSDocumentController.shared.recentDocumentURLs.prefix(12) {
-            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecentItem), keyEquivalent: "")
-            item.representedObject = url
-            item.target = self
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+    @objc private func createPDF() {
+        do {
+            let document = try FolioDocument.blank()
+            NSDocumentController.shared.addDocument(document)
+            document.makeWindowControllers()
+            document.showWindows()
+        } catch { NSApp.presentError(error) }
     }
 
-    @objc private func openRecentItem(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
-        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
-            if let error { NSApp.presentError(error) }
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshRecentPDFs(NSDocumentController.shared.recentDocumentURLs)
+    }
+
+    func refreshRecentPDFs(_ urls: [URL]) {
+        recentURLs = Array(urls.prefix(12))
+        recentTable.reloadData()
+        recentTable.deselectAll(nil)
+        recentScroll.isHidden = recentURLs.isEmpty
+        noRecents.isHidden = !recentURLs.isEmpty
+        if !recentURLs.isEmpty { recentTable.scrollRowToVisible(0) }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { recentURLs.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard recentURLs.indices.contains(row) else { return nil }
+        let url = recentURLs[row]
+        let icon = NSImageView(image: NSImage(systemSymbolName: "doc", accessibilityDescription: nil) ?? NSImage())
+        icon.contentTintColor = .secondaryLabelColor
+        icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        let name = NSTextField(labelWithString: url.lastPathComponent)
+        name.lineBreakMode = .byTruncatingMiddle
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let row = NSStackView(views: [icon, name])
+        row.alignment = .centerY
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        row.toolTip = url.path
+        return row
+    }
+
+    @objc private func openRecent(_ sender: NSTableView) {
+        guard recentURLs.indices.contains(sender.clickedRow) else { return }
+        NSDocumentController.shared.openDocument(withContentsOf: recentURLs[sender.clickedRow], display: true) { _, _, error in
+            if let error, (error as NSError).code != NSUserCancelledError { NSApp.presentError(error) }
         }
     }
 
-    private func makeWelcome() -> NSWindow {
+    func makeWelcome() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 470, height: 335),
+            contentRect: NSRect(x: 0, y: 0, width: 490, height: 500),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
         window.title = "Folio PDF"
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         let iconImage = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 64, weight: .light))
@@ -77,19 +112,21 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         open.bezelStyle = .rounded
         open.controlSize = .large
         open.keyEquivalent = "\r"
-        let recent = NSButton(title: "Recent PDFs", target: self, action: #selector(openRecent))
-        recent.bezelStyle = .rounded
-        recent.controlSize = .large
-        recentButton = recent
-        let controls = NSStackView(views: [open, recent])
+        let create = NSButton(title: "Create New PDF", target: self, action: #selector(createPDF))
+        create.bezelStyle = .rounded
+        create.controlSize = .large
+        let controls = NSStackView(views: [open, create])
         controls.spacing = 10
 
-        let content = NSStackView(views: [icon, title, subtitle, controls])
+        let recent = makeRecentList()
+
+        let content = NSStackView(views: [icon, title, subtitle, controls, recent])
         content.orientation = .vertical
         content.alignment = .centerX
         content.spacing = 8
         content.setCustomSpacing(18, after: icon)
-        content.setCustomSpacing(26, after: subtitle)
+        content.setCustomSpacing(20, after: subtitle)
+        content.setCustomSpacing(24, after: controls)
         content.translatesAutoresizingMaskIntoConstraints = false
         guard let root = window.contentView else { return window }
         root.addSubview(content)
@@ -98,6 +135,53 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             content.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: -7)
         ])
         return window
+    }
+
+    private func makeRecentList() -> NSView {
+        let heading = NSTextField(labelWithString: "Recent PDFs")
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        noRecents.textColor = .secondaryLabelColor
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("RecentPDF"))
+        column.resizingMask = .autoresizingMask
+        recentTable.addTableColumn(column)
+        recentTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        recentTable.headerView = nil
+        recentTable.style = .plain
+        recentTable.rowHeight = 28
+        recentTable.intercellSpacing = NSSize(width: 0, height: 1)
+        recentTable.backgroundColor = .clear
+        recentTable.allowsMultipleSelection = false
+        recentTable.setAccessibilityLabel("Recent PDFs")
+        recentTable.dataSource = self
+        recentTable.delegate = self
+        recentTable.target = self
+        recentTable.action = #selector(openRecent(_:))
+
+        recentScroll.documentView = recentTable
+        recentScroll.drawsBackground = false
+        recentScroll.hasVerticalScroller = true
+        recentScroll.autohidesScrollers = true
+        let body = NSView()
+        for view in [recentScroll, noRecents] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            body.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            recentScroll.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            recentScroll.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            recentScroll.topAnchor.constraint(equalTo: body.topAnchor),
+            recentScroll.bottomAnchor.constraint(equalTo: body.bottomAnchor),
+            noRecents.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            noRecents.topAnchor.constraint(equalTo: body.topAnchor, constant: 8),
+            body.widthAnchor.constraint(equalToConstant: 360),
+            body.heightAnchor.constraint(equalToConstant: 145)
+        ])
+        let section = NSStackView(views: [heading, body])
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.spacing = 5
+        return section
     }
 
     private var currentReader: ReaderController? {
@@ -154,6 +238,7 @@ final class FolioApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item(app, "Quit Folio PDF", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
 
         let file = addMenu("File")
+        item(file, "New PDF", #selector(createPDF), "n", target: self)
         item(file, "Open…", #selector(openPDF), "o", target: self)
         file.addItem(.separator())
         item(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
